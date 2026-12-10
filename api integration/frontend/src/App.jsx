@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
+import { useDispatch } from "react-redux";
 import * as yup from "yup";
 
 import {
+  contactApi,
   useCreateContactMutation,
   useDeleteContactMutation,
   useGetContactsQuery,
@@ -39,6 +41,11 @@ function getInitials(name) {
 }
 
 function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(import.meta.env.DEV);
+  const [isCheckingSession, setIsCheckingSession] = useState(!import.meta.env.DEV);
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -46,6 +53,7 @@ function App() {
   const [actionError, setActionError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
   const dialogRef = useRef(null);
+  const dispatch = useDispatch();
 
   const {
     data: contacts = [],
@@ -53,7 +61,7 @@ function App() {
     isError,
     error,
     refetch,
-  } = useGetContactsQuery();
+  } = useGetContactsQuery(undefined, { skip: !isAuthenticated });
 
   const [createContact, { isLoading: creating }] = useCreateContactMutation();
   const [updateContact, { isLoading: updating }] = useUpdateContactMutation();
@@ -70,12 +78,72 @@ function App() {
   });
 
   useEffect(() => {
+    if (import.meta.env.DEV) return undefined;
+
+    let active = true;
+    fetch("/api/auth/session")
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result.message || "Could not verify access.");
+        }
+        if (active) setIsAuthenticated(result.authenticated);
+      })
+      .catch((requestError) => {
+        if (active) setAuthError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setIsCheckingSession(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (isFormOpen && !dialog.open) dialog.showModal();
     if (!isFormOpen && dialog.open) dialog.close();
   }, [isFormOpen]);
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setIsLoggingIn(true);
+    setAuthError("");
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || "Could not sign in.");
+
+      dispatch(contactApi.util.resetApiState());
+      setIsAuthenticated(true);
+      setPassword("");
+    } catch (requestError) {
+      setAuthError(requestError.message);
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      const response = await fetch("/api/auth/session", { method: "DELETE" });
+      if (!response.ok) throw new Error("Could not sign out. Please try again.");
+      dispatch(contactApi.util.resetApiState());
+      setIsAuthenticated(false);
+      setAuthError("");
+    } catch (requestError) {
+      setActionError(requestError.message);
+    }
+  };
 
   const visibleContacts = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -180,6 +248,57 @@ function App() {
 
   const loadError =
     error?.data?.message || error?.error || "Could not load saved contacts.";
+  const sessionExpired = isAuthenticated && error?.status === 401;
+
+  if (isCheckingSession) {
+    return (
+      <main className="auth-page" aria-live="polite">
+        <p>Checking access…</p>
+      </main>
+    );
+  }
+
+  if (!isAuthenticated || sessionExpired) {
+    return (
+      <main className="auth-page">
+        <section className="auth-panel" aria-labelledby="auth-title">
+          <a className="brand auth-brand" href="#contacts" aria-label="Folio contacts home">
+            <span className="brand-mark" aria-hidden="true">f</span>
+            <span>folio</span>
+          </a>
+          <h1 id="auth-title">Sign in</h1>
+          <p>Enter your workspace password to access your contacts.</p>
+          <form className="auth-form" onSubmit={handleLogin}>
+            <div className="form-field">
+              <label htmlFor="workspace-password">Workspace password</label>
+              <input
+                autoComplete="current-password"
+                aria-describedby={authError || sessionExpired ? "auth-error" : undefined}
+                aria-invalid={Boolean(authError || sessionExpired)}
+                id="workspace-password"
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+            </div>
+            {(sessionExpired ? "Your session expired. Sign in again." : authError) && (
+              <p className="form-error" id="auth-error" role="alert">
+                {sessionExpired ? "Your session expired. Sign in again." : authError}
+              </p>
+            )}
+            <button
+              className="button button-primary auth-submit"
+              disabled={isLoggingIn || !password}
+              type="submit"
+            >
+              {isLoggingIn ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -221,6 +340,9 @@ function App() {
         <p className="sidebar-note">
           The right details make staying in touch feel easy.
         </p>
+        <button className="sidebar-signout" onClick={handleLogout} type="button">
+          Sign out
+        </button>
       </aside>
 
       <main className="main-content" id="contacts">
