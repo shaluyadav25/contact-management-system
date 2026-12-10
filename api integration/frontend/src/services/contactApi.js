@@ -4,7 +4,7 @@ export const contactApi = createApi({
   reducerPath: "contactApi",
 
   baseQuery: fetchBaseQuery({
-    baseUrl: import.meta.env.VITE_API_BASE_URL,
+    baseUrl: import.meta.env.VITE_API_BASE_URL || "/api",
   }),
 
   tagTypes: ["Contact"],

@@ -1,13 +1,28 @@
 import Contact from "../models/contact.model.js";
 
+const sendError = (res, error, action) => {
+    const isBadRequest = ["ValidationError", "CastError"].includes(error.name);
+
+    if (!isBadRequest) {
+        console.error(`Failed to ${action} contact:`, error);
+    }
+
+    res.status(isBadRequest ? 400 : 500).json({
+        success: false,
+        message: isBadRequest ? error.message : `Failed to ${action} contact`
+    });
+};
+
 // CREATE CONTACT
 export const createContact = async (req, res) => {
     try {
-        const { name, email } = req.body;
+        const { name, email, company, phone } = req.body ?? {};
 
         const contact = await Contact.create({
             name,
-            email
+            email,
+            company,
+            phone
         });
 
         res.status(201).json({
@@ -17,10 +32,7 @@ export const createContact = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
+        sendError(res, error, "create");
     }
 };
 
@@ -35,10 +47,7 @@ export const getContacts = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
+        sendError(res, error, "load");
     }
 };
 
@@ -60,19 +69,17 @@ export const getContactById = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
+        sendError(res, error, "load");
     }
 };
 
 // UPDATE CONTACT
 export const updateContact = async (req, res) => {
     try {
+        const { name, email, company, phone } = req.body ?? {};
         const contact = await Contact.findByIdAndUpdate(
             req.params.id,
-            req.body,
+            { name, email, company, phone },
             { new: true, runValidators: true }
         );
 
@@ -90,10 +97,7 @@ export const updateContact = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
+        sendError(res, error, "update");
     }
 };
 
@@ -115,9 +119,6 @@ export const deleteContact = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
+        sendError(res, error, "delete");
     }
 };

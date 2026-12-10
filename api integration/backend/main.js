@@ -9,9 +9,16 @@ dotenv.config();
 const app = express();
 app.use(express.json());
 app.use(cors());
-connectDB();
 app.use("/api/contacts", contactRoutes);
 const PORT = process.env.PORT ?? 3000;
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+
+connectDB()
+  .then(() => {
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server is running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Failed to start server:", error.message);
+    process.exitCode = 1;
+  });
